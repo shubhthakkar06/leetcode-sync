@@ -1,0 +1,9 @@
+# .gitignore for LeetSync
+__pycache__/
+*.pyc
+.DS_Store
+data/
+.vercel/
+*.db
+*.db-wal
+*.db-shm

@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        document.querySelector('meta[name="color-scheme"]').content =
+          localStorage.getItem("color-scheme") ?? "light dark";
+      } catch {}
+    </script>
+    <title>LeetSync — LeetCode Auto-Sync &amp; Smart Recommender</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="ambient-glow" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+            </svg>
+          </div>
+          <div>
+            <div class="brand-row">
+              <h1>LeetSync</h1>
+              <span class="runtime-chip" id="runtime-chip">Connecting</span>
+            </div>
+            <p class="brand-sub">Smart question recommender &amp; live auto-sync</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="sync-status" id="sync-status-pill" role="status" aria-live="polite">
+            <span class="status-dot" id="sync-dot" aria-hidden="true"></span>
+            <span id="sync-status-text">Waiting for username</span>
+          </div>
+          <button type="button" class="btn btn-secondary" id="sync-now-btn">
+            <span aria-hidden="true">↻</span> Sync Now
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost"
+            id="open-settings-btn"
+            command="show-modal"
+            commandfor="settings-dialog"
+          >
+            ⚙ Settings
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- First-run Onboarding -->
+      <section id="onboarding-card" class="card onboarding-card" hidden>
+        <div class="onboarding-copy">
+          <span class="eyebrow">Quick Setup</span>
+          <h2>Connect your LeetCode profile</h2>
+          <p>
+            Drop your public LeetCode handle below. LeetSync pulls your solved breakdown,
+            spots your weakest topics, recommends what to tackle next, and auto-syncs
+            every time you hit <strong>Accepted</strong>.
+          </p>
+        </div>
+        <form id="onboarding-form" class="onboarding-form" novalidate>
+          <div class="field">
+            <label for="onboard-username">LeetCode Username <span aria-hidden="true">*</span></label>
+            <input
+              type="text"
+              id="onboard-username"
+              name="username"
+              required
+              autocomplete="username"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              enterkeyhint="done"
+              placeholder="e.g. your_handle"
+              aria-describedby="onboard-error"
+            />
+            <span id="onboard-error" class="field-error" role="alert" aria-live="polite"></span>
+          </div>
+          <button type="submit" class="btn btn-primary" id="onboard-submit-btn">
+            Connect &amp; Sync
+          </button>
+        </form>
+      </section>
+
+      <!-- Live Notification Banner -->
+      <div id="toast-banner" class="toast" role="status" aria-live="polite" hidden></div>
+
+      <!-- Hero Bento: Left = Recommender, Right = Mastery & Stats -->
+      <div class="hero-bento">
+        <!-- Recommender Card -->
+        <section class="card recommender-card" aria-labelledby="recommender-heading">
+          <div class="section-head">
+            <div>
+              <span class="eyebrow">Next Challenge</span>
+              <h2 id="recommender-heading">What should I solve next?</h2>
+              <p class="section-sub">
+                Choose a focus mode, solve on LeetCode, and watch it auto-sync live.
+              </p>
+            </div>
+          </div>
+
+          <form id="suggest-form" class="suggest-controls">
+            <fieldset class="mode-fieldset">
+              <legend>Suggestion Mode</legend>
+              <div class="segmented-group">
+                <div class="segmented-option">
+                  <input type="radio" id="mode-weak" name="mode" value="weak" checked />
+                  <label for="mode-weak">
+                    <span class="mode-name">Weak Focus</span>
+                    <span class="mode-hint">Targets gaps</span>
+                  </label>
+                </div>
+                <div class="segmented-option">
+                  <input type="radio" id="mode-topic" name="mode" value="topic" />
+                  <label for="mode-topic">
+                    <span class="mode-name">Topic I Pick</span>
+                    <span class="mode-hint">Custom tag</span>
+                  </label>
+                </div>
+                <div class="segmented-option">
+                  <input type="radio" id="mode-random" name="mode" value="random" />
+                  <label for="mode-random">
+                    <span class="mode-name">Random</span>
+                    <span class="mode-hint">Surprise me</span>
+                  </label>
+                </div>
+              </div>
+            </fieldset>
+
+            <div class="filter-row">
+              <div class="field" id="topic-picker-field" hidden>
+                <label for="topic-select">Topic</label>
+                <select id="topic-select" name="topicSlug"></select>
+              </div>
+
+              <div class="field">
+                <label for="difficulty-select">Difficulty</label>
+                <select id="difficulty-select" name="difficulty">
+                  <option value="ALL">Any Difficulty</option>
+                  <option value="EASY">Easy</option>
+                  <option value="MEDIUM">Medium</option>
+                  <option value="HARD">Hard</option>
+                </select>
+              </div>
+
+              <div class="suggest-buttons">
+                <button type="submit" class="btn btn-primary" id="suggest-btn">
+                  Suggest Question
+                </button>
+                <button type="button" class="btn btn-secondary" id="skip-btn" hidden>
+                  Reroll
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <!-- Active Challenge Display -->
+          <article id="active-suggestion-box" class="suggestion-box" hidden>
+            <div class="suggestion-header">
+              <div class="suggestion-title-wrap">
+                <div class="suggestion-badges-row">
+                  <span class="suggestion-mode-tag" id="sug-mode-tag">WEAK FOCUS</span>
+                  <span class="ac-pill" id="sug-ac-rate"></span>
+                </div>
+                <h3 id="sug-title" class="suggestion-title"></h3>
+              </div>
+              <span class="diff-badge" id="sug-diff">Medium</span>
+            </div>
+
+            <p class="suggestion-reason" id="sug-reason"></p>
+            <div class="tag-list" id="sug-tags"></div>
+
+            <div class="suggestion-footer">
+              <div class="sync-watch-badge" id="sug-status-badge">
+                <span class="pulse-dot" aria-hidden="true"></span>
+                <span id="sug-status-text">Auto-sync active — waiting for Accepted…</span>
+              </div>
+              <div class="suggestion-actions">
+                <button type="button" class="btn btn-ghost btn-sm" id="mark-sug-solved-btn">
+                  ✓ Mark Solved
+                </button>
+                <a
+                  id="sug-open-link"
+                  class="btn btn-primary"
+                  href="#"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Solve on LeetCode ↗
+                </a>
+              </div>
+            </div>
+          </article>
+
+          <div id="empty-suggestion-box" class="empty-suggestion">
+            <p>
+              Hit <strong>Suggest Question</strong> to get a tailored unsolved problem.
+              Once you submit an <strong>Accepted</strong> solution on LeetCode, it will
+              sync here automatically.
+            </p>
+          </div>
+        </section>
+
+        <!-- Right Column: Mastery Ring + Key Stats -->
+        <aside class="stats-column" aria-label="Progress summary">
+          <article class="card mastery-card">
+            <div class="mastery-top">
+              <div class="progress-ring-wrapper">
+                <progress
+                  id="mastery-ring"
+                  value="0"
+                  max="100"
+                  aria-label="Solved progress across LeetCode catalog"
+                  aria-valuetext="0 solved"
+                  class="progress-ring"
+                ></progress>
+                <div class="progress-ring-content" aria-hidden="true">
+                  <strong class="ring-number" id="stat-total">0</strong>
+                  <span class="ring-label">Solved</span>
+                </div>
+              </div>
+
+              <div class="difficulty-bars">
+                <div class="diff-bar-row">
+                  <div class="diff-bar-label">
+                    <span class="dot-easy"></span>
+                    <span>Easy</span>
+                    <strong class="tabular" id="stat-easy">0</strong>
+                  </div>
+                  <div class="mini-track"><div class="mini-fill easy" id="bar-easy"></div></div>
+                </div>
+                <div class="diff-bar-row">
+                  <div class="diff-bar-label">
+                    <span class="dot-med"></span>
+                    <span>Medium</span>
+                    <strong class="tabular" id="stat-medium">0</strong>
+                  </div>
+                  <div class="mini-track"><div class="mini-fill medium" id="bar-medium"></div></div>
+                </div>
+                <div class="diff-bar-row">
+                  <div class="diff-bar-label">
+                    <span class="dot-hard"></span>
+                    <span>Hard</span>
+                    <strong class="tabular" id="stat-hard">0</strong>
+                  </div>
+                  <div class="mini-track"><div class="mini-fill hard" id="bar-hard"></div></div>
+                </div>
+              </div>
+            </div>
+            <p class="mastery-handle" id="stat-user-handle">Not connected</p>
+          </article>
+
+          <div class="mini-stats-grid">
+            <article class="card stat-tile">
+              <span class="stat-label">Streak</span>
+              <strong class="stat-value tabular" id="stat-streak">—</strong>
+              <span class="stat-meta" id="stat-active-days">Active days: —</span>
+            </article>
+
+            <article class="card stat-tile">
+              <span class="stat-label">Synced Log</span>
+              <strong class="stat-value tabular" id="stat-tracked">0</strong>
+              <span class="stat-meta">Tracked solves</span>
+            </article>
+          </div>
+
+          <article class="card focus-spotlight">
+            <div class="focus-copy">
+              <span class="stat-label">Weakest Core Area</span>
+              <strong class="focus-topic" id="stat-weakest">—</strong>
+              <span class="stat-meta" id="stat-weakest-count">Sync to analyze topics</span>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="practice-weakest-btn" hidden>
+              Practice →
+            </button>
+          </article>
+        </aside>
+      </div>
+
+      <!-- Lower Grid: Topic Breakdown & Activity -->
+      <div class="workspace-grid">
+        <section class="card" aria-labelledby="topics-heading">
+          <div class="section-head section-head-wrap">
+            <div>
+              <h2 id="topics-heading">Topic Mastery</h2>
+              <p class="section-sub">Click any topic to generate an unsolved challenge.</p>
+            </div>
+            <div class="sort-tabs" role="group" aria-label="Sort topics">
+              <button type="button" class="sort-tab active" data-topic-sort="weakest">Weakest</button>
+              <button type="button" class="sort-tab" data-topic-sort="strongest">Most Solved</button>
+            </div>
+          </div>
+          <ul id="weak-topics-list" class="topic-bars"></ul>
+        </section>
+
+        <section class="card" aria-labelledby="activity-heading">
+          <div class="section-head">
+            <div>
+              <h2 id="activity-heading">Live Sync Feed &amp; Quick Mark</h2>
+              <p class="section-sub">
+                Auto-sync events and manual tracking for older solves.
+              </p>
+            </div>
+          </div>
+
+          <form id="manual-solve-form" class="manual-solve-form">
+            <div class="field">
+              <label for="manual-slug-input">Mark older problem(s) solved (slug or URL)</label>
+              <div class="inline-input-row">
+                <input
+                  type="text"
+                  id="manual-slug-input"
+                  name="slug"
+                  placeholder="two-sum, valid-parentheses or URL"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                />
+                <button type="submit" class="btn btn-secondary">Add</button>
+              </div>
+            </div>
+          </form>
+
+          <ul id="events-list" class="events-list"></ul>
+        </section>
+      </div>
+
+      <!-- Solved Problems Table -->
+      <section class="card" aria-labelledby="solved-heading">
+        <div class="section-head section-head-wrap">
+          <div>
+            <h2 id="solved-heading">Synced Solved History</h2>
+            <p class="section-sub">
+              Recent &amp; auto-synced Accepted submissions stored in your tracker.
+            </p>
+          </div>
+          <div class="table-controls">
+            <div class="diff-filter-pills" role="group" aria-label="Filter by difficulty">
+              <button type="button" class="filter-pill active" data-diff-filter="ALL">All</button>
+              <button type="button" class="filter-pill" data-diff-filter="EASY">Easy</button>
+              <button type="button" class="filter-pill" data-diff-filter="MEDIUM">Medium</button>
+              <button type="button" class="filter-pill" data-diff-filter="HARD">Hard</button>
+            </div>
+            <search>
+              <form id="solved-search-form" class="search-form">
+                <label for="solved-search-input" class="visually-hidden">Filter solved problems</label>
+                <input
+                  type="search"
+                  id="solved-search-input"
+                  name="q"
+                  placeholder="Search title, #ID, or topic…"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                />
+              </form>
+            </search>
+          </div>
+        </div>
+
+        <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="solved-heading">
+          <table id="solved-table">
+            <thead>
+              <tr>
+                <th scope="col">#</th>
+                <th scope="col">Problem</th>
+                <th scope="col">Difficulty</th>
+                <th scope="col">Topics</th>
+                <th scope="col">Source</th>
+                <th scope="col">Synced</th>
+              </tr>
+            </thead>
+            <tbody id="solved-tbody"></tbody>
+          </table>
+          <p id="solved-empty-msg" class="empty-table-msg" hidden>
+            No synced problems yet. Connect your LeetCode handle or solve a new question!
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <!-- Settings Modal Dialog -->
+    <dialog id="settings-dialog" closedby="any" aria-labelledby="settings-title">
+      <div class="dialog-header">
+        <h1 id="settings-title">Settings</h1>
+        <form method="dialog">
+          <button class="btn btn-ghost btn-sm" value="close" aria-label="Close settings">✕</button>
+        </form>
+      </div>
+
+      <form id="settings-form" class="dialog-form" novalidate>
+        <div class="field">
+          <label for="set-username">LeetCode Username <span aria-hidden="true">*</span></label>
+          <input
+            type="text"
+            id="set-username"
+            name="username"
+            required
+            autocomplete="username"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            autofocus
+          />
+        </div>
+
+        <div class="field-row-2">
+          <div class="field">
+            <label for="set-interval">Auto-Sync Interval (sec)</label>
+            <input
+              type="text"
+              inputmode="numeric"
+              pattern="\d+"
+              id="set-interval"
+              name="pollIntervalSec"
+              value="30"
+              aria-describedby="interval-help"
+            />
+            <span id="interval-help" class="hint">15s – 3600s (default 30s)</span>
+          </div>
+
+          <div class="field">
+            <label for="set-difficulty">Default Difficulty</label>
+            <select id="set-difficulty" name="difficultyPref">
+              <option value="ALL">Any</option>
+              <option value="EASY">Easy</option>
+              <option value="MEDIUM">Medium</option>
+              <option value="HARD">Hard</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="set-cookie">
+            Optional: <code>LEETCODE_SESSION</code> cookie (full history backfill)
+          </label>
+          <input
+            type="password"
+            id="set-cookie"
+            name="sessionCookie"
+            autocomplete="off"
+            placeholder="Optional — leave blank for username-only sync"
+            aria-describedby="cookie-help"
+          />
+          <span id="cookie-help" class="hint">
+            Saved locally in your browser / local DB only. Without it, LeetSync tracks your
+            recent 20 ACs, all new solves going forward, and full topic stats.
+          </span>
+          <label class="checkbox-inline" id="clear-cookie-wrap" hidden>
+            <input type="checkbox" id="clear-cookie" name="clearCookie" />
+            <span>Remove saved session cookie</span>
+          </label>
+        </div>
+
+        <fieldset class="theme-fieldset">
+          <legend>Appearance</legend>
+          <div class="theme-radios">
+            <label class="radio-inline">
+              <input type="radio" name="theme" value="system" checked />
+              <span id="theme-system-label">System</span>
+            </label>
+            <label class="radio-inline">
+              <input type="radio" name="theme" value="light" />
+              <span>Light</span>
+            </label>
+            <label class="radio-inline">
+              <input type="radio" name="theme" value="dark" />
+              <span>Dark</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <p id="settings-error" class="field-error" role="alert" aria-live="polite"></p>
+
+        <div class="dialog-footer">
+          <button type="button" class="btn btn-secondary" id="settings-cancel-btn">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="settings-save-btn">
+            Save &amp; Sync
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
