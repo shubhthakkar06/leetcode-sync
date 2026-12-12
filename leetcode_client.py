@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.request
 from typing import Any
@@ -66,9 +67,18 @@ def graphql(
     return body.get("data") or {}
 
 
+def normalize_username(raw: str) -> str:
+    """Normalize a LeetCode username from a handle, @mention, or profile URL."""
+    clean = raw.strip()
+    m = re.search(r"leetcode\.com/(?:u/)?([A-Za-z0-9_-]+)/?", clean)
+    if m:
+        return m.group(1)
+    return clean.lstrip("@").strip()
+
+
 def fetch_user_profile(username: str) -> dict[str, Any]:
     """Fetch public profile stats, topic counts, streak, and recent 20 AC submissions."""
-    clean_user = username.strip()
+    clean_user = normalize_username(username)
     if not clean_user:
         raise LeetCodeError("LeetCode username cannot be empty.")
 
